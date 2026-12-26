@@ -70,7 +70,7 @@ async def agent(body, token):
     history.append({"role": "user", "content": body.message})
     pending = None
     usage = {"prompt_tokens": 0, "completion_tokens": 0, "waited": 0}
-    url = os.getenv("GENIE_MCP_URL", "http://127.0.0.1:8000/mcp")
+    url = os.getenv("GENIE_MCP_URL", f"http://127.0.0.1:{os.getenv('PORT', '8000')}/mcp")
     async with streamablehttp_client(url, headers={"Authorization": f"Bearer {token}"}) as (read, write, _):
         async with ClientSession(read, write) as mcp:
             await mcp.initialize()

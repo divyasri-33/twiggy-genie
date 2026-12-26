@@ -3,7 +3,10 @@ from pathlib import Path
 from sqlalchemy import JSON, create_engine
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
 
-engine = create_engine(os.getenv("DATABASE_URL", "sqlite:///twiggy.db"))
+url = os.getenv("DATABASE_URL", "sqlite:///twiggy.db")
+if url.startswith("postgres"):  # hosts give postgres(ql)://, SQLAlchemy needs the driver named
+    url = "postgresql+psycopg://" + url.split("://", 1)[1]
+engine = create_engine(url, pool_pre_ping=True)
 Session = sessionmaker(engine, expire_on_commit=False)
 
 class Base(DeclarativeBase): pass
