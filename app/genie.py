@@ -1,5 +1,5 @@
 """Genie: chat agent that acts only through the MCP tools."""
-import json, os, re
+import asyncio, json, os, re
 import httpx
 from fastapi import APIRouter, Header
 from fastapi.responses import StreamingResponse
@@ -10,7 +10,7 @@ from pydantic import BaseModel
 router = APIRouter()
 YES = re.compile(r"\s*(yes|y|yes please|confirm|haan|ha|place it|place the order)[\s.!]*", re.I)
 PROMPT = """You are Genie, Twiggy's food ordering assistant. Use the tools; never invent dishes or prices.
-Search results already respect the user's diet and allergens.
+Search results already respect the user's diet and allergens. 
 If the user has not named a dish, add nothing yet: list 3 options (dish, restaurant, price, ETA) and ask which one.
 Add directly only if they named the dish or told you to pick. If anything else is unclear, ask ONE short question.
 For budgets use max_price, for delivery time max_eta, for spicy min_spice=3.
@@ -45,22 +45,30 @@ class Chat(BaseModel):
     history: list[dict] = []
     pending: str | None = None  # confirmation_id awaiting the user's yes
 
-async def llm(messages, tools):
+async def llm(messages, tools, usage):
     url = os.getenv("LLM_URL", "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions")
     key = os.getenv("LLM_API_KEY", "").strip()
     if not key:
         raise RuntimeError("LLM_API_KEY is not set. Set it in the server terminal and restart.")
     async with httpx.AsyncClient(timeout=60) as h:
-        r = await h.post(url, headers={"Authorization": f"Bearer {key}"}, json={
+        for attempt in range(1, 5):
+            r = await h.post(url, headers={"Authorization": f"Bearer {key}"}, json={
             "model": os.getenv("LLM_MODEL", "gemini-3.5-flash-lite"), "messages": messages, "tools": tools})
+            if r.status_code not in (429, 503) or attempt == 4: break
+            usage["waited"] += 20 * attempt
+            await asyncio.sleep(20 * attempt)
     if r.status_code != 200:
         raise RuntimeError(f"AI model error {r.status_code}: {r.text[:300]}")
-    return r.json()["choices"][0]["message"]
+    data = r.json()
+    for k in ("prompt_tokens", "completion_tokens"):
+        usage[k] += (data.get("usage") or {}).get(k, 0)
+    return data["choices"][0]["message"]
 
 async def agent(body, token):
     history = [m for m in body.history if m.get("role") != "system"]
     history.append({"role": "user", "content": body.message})
     pending = None
+    usage = {"prompt_tokens": 0, "completion_tokens": 0, "waited": 0}
     url = os.getenv("GENIE_MCP_URL", "http://127.0.0.1:8000/mcp")
     async with streamablehttp_client(url, headers={"Authorization": f"Bearer {token}"}) as (read, write, _):
         async with ClientSession(read, write) as mcp:
@@ -95,7 +103,7 @@ async def agent(body, token):
                         for t in (await mcp.list_tools()).tools if t.name != "place_order"]
                     text = "I couldn't finish that. Please try a simpler request."
                     for _step in range(8):
-                        msg = await llm([{"role": "system", "content": PROMPT}] + history, tools)
+                        msg = await llm([{"role": "system", "content": PROMPT}] + history, tools, usage)
                         history.append(msg)  # kept verbatim: Gemini needs its tool-call signatures back
                         if not msg.get("tool_calls"):
                             text = msg.get("content") or text
@@ -113,7 +121,7 @@ async def agent(body, token):
             except Exception as e:
                 text = str(e)
             yield {"type": "cart", "cart": await call("view_cart", {})}
-            yield {"type": "done", "text": text, "history": history, "pending": pending}
+            yield {"type": "done", "text": text, "history": history, "pending": pending, "usage": usage}
 
 @router.post("/api/chat")
 async def chat(body: Chat, authorization: str = Header("")):

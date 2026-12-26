@@ -16,7 +16,16 @@ class Rejected(Exception):
     def __init__(self, code, message):
         super().__init__(message); self.code = code
 
-def now(): return time.time()
+def _offset():
+    """EVAL_TIME=12:30 starts the clock at that IST time, so evals don't depend on opening hours."""
+    if not (at := os.getenv("EVAL_TIME")): return 0
+    real = datetime.now(ZoneInfo("Asia/Kolkata"))
+    hour, minute = map(int, at.split(":"))
+    return (real.replace(hour=hour, minute=minute) - real).total_seconds()
+
+OFFSET = _offset()
+
+def now(): return time.time() + OFFSET
 def digest(t): return hashlib.sha256(t.encode()).hexdigest()
 
 def allergen(a):
