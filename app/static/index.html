@@ -1,0 +1,30 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Twiggy Genie</title>
+<style>body{font:15px system-ui;max-width:900px;margin:auto;padding:12px}input,select,button{font:inherit;padding:7px;margin:3px}
+#app{display:none;gap:14px;flex-wrap:wrap}#log{height:60vh;overflow:auto;border:1px solid #ccc;padding:8px;white-space:pre-wrap}
+.u{text-align:right;color:#c2410c}.t{color:#777;font:12px monospace}aside{flex:1;min-width:220px}</style>
+<h2>Twiggy Genie</h2>
+<div id="auth">
+<input id="email" placeholder="Email"><input id="password" type="password" placeholder="Password (8+)"><button onclick="go('login')">Log in</button>
+<p>New here? Fill these too:<br><input id="address" placeholder="Address">
+<select id="city"><option>Bengaluru<option>Mumbai<option>Delhi<option>Hyderabad<option>Chennai<option>Pune</select>
+<select id="diet"><option>veg<option>jain<option>eggetarian<option>nonveg</select>
+<input id="allergens" placeholder="Allergens, comma separated"><input id="budget" type="number" value="500">
+<button onclick="go('signup')">Sign up</button></p><p id="err"></p></div>
+<div id="app"><main style="flex:2;min-width:300px"><div id="log"></div><input id="msg" style="width:75%" placeholder="Something spicy under 300"><button id="send" onclick="send()">Send</button></main>
+<aside><h3>Cart</h3><div id="cart">Empty</div></aside></div>
+<script>
+const $=id=>document.getElementById(id);let token,history_=[],pending=null;
+function line(text,cls){const d=document.createElement('div');d.className=cls||'';d.textContent=text;$('log').append(d);$('log').scrollTop=1e9}
+async function go(kind){const b={email:$('email').value,password:$('password').value};
+if(kind==='signup')Object.assign(b,{address:$('address').value,city:$('city').value,diet:$('diet').value,budget:+$('budget').value,allergens:$('allergens').value.split(',').map(s=>s.trim()).filter(Boolean)});
+const r=await fetch('/api/'+kind,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)}),j=await r.json();
+if(!r.ok){$('err').textContent=j.message||JSON.stringify(j.detail);return}token=j.token;$('auth').style.display='none';$('app').style.display='flex'}
+function cart(c){$('cart').textContent=c.items&&c.items.length?c.items.map(i=>`${i.qty} × ${i.name} ₹${i.qty*i.price}`).join('\n')+`\nTotal ₹${c.total}`:(c.error||'Empty');$('cart').style.whiteSpace='pre-wrap'}
+async function send(){const message=$('msg').value.trim();if(!message)return;$('msg').value='';$('send').disabled=true;line(message,'u');
+try{const r=await fetch('/api/chat',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify({message,history:history_,pending})});
+const rd=r.body.getReader(),dec=new TextDecoder();let buf='';
+for(;;){const{value,done}=await rd.read();if(done)break;buf+=dec.decode(value,{stream:true});const parts=buf.split('\n');buf=parts.pop();
+for(const p of parts){const e=JSON.parse(p);if(e.type==='tool')line(`→ ${e.name} ${JSON.stringify(e.args)}`,'t');else if(e.type==='cart')cart(e.cart);else{line(e.text);history_=e.history;pending=e.pending}}}}
+catch(x){line('Something went wrong. Check the server terminal.')}$('send').disabled=false}
+$('msg').onkeydown=e=>{if(e.key==='Enter'&&!$('send').disabled)send()}
+</script>

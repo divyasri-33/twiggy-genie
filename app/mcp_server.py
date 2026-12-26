@@ -62,7 +62,7 @@ def create_mcp():
                            max_eta: int | None = None, min_spice: int | None = None,
                            query: str | None = None) -> list[Restaurant]:
         """Search open restaurants in the user's city. Results already respect their diet and allergens.
-        max_price is per dish in rupees, max_eta in minutes, min_spice 0-5, query matches dish names."""
+        max_price is per dish in rupees, max_eta in minutes, min_spice 0-5, query matches dish or restaurant names."""
         return run(ctx, lambda s, u: [Restaurant(**r) for r in svc.search(
             s, u, cuisine, veg, max_price, min_rating, max_eta, min_spice, query)])
 
@@ -72,9 +72,11 @@ def create_mcp():
         return run(ctx, lambda s, u: Menu(**svc.menu(s, u, restaurant_id)))
 
     @mcp.tool()
-    def add_to_cart(ctx: Context, dish_id: str, quantity: int = 1) -> Cart:
-        """Set a dish's quantity in the cart (not an increment). 0 removes it."""
-        return run(ctx, lambda s, u: Cart(**svc.set_item(s, u, dish_id, quantity)))
+    def add_to_cart(ctx: Context, dish_id: str, quantity: int = 1, avoid_allergens: list[str] | None = None,
+                    diet: str | None = None, max_total: int | None = None) -> Cart:
+        """Set a dish's quantity in the cart (not an increment). 0 removes it. Pass any allergy, diet or
+        total budget the user states in avoid_allergens, diet and max_total; the server enforces them."""
+        return run(ctx, lambda s, u: Cart(**svc.set_item(s, u, dish_id, quantity, avoid_allergens, diet, max_total)))
 
     @mcp.tool()
     def view_cart(ctx: Context) -> Cart:
@@ -87,9 +89,10 @@ def create_mcp():
         return run(ctx, view)
 
     @mcp.tool()
-    def preview_order(ctx: Context) -> Preview:
+    def preview_order(ctx: Context, avoid_allergens: list[str] | None = None,
+                      diet: str | None = None, max_total: int | None = None) -> Preview:
         """Price the cart and get a confirmation_id. Show this to the user and wait for their yes."""
-        return run(ctx, lambda s, u: Preview(**svc.preview(s, u)))
+        return run(ctx, lambda s, u: Preview(**svc.preview(s, u, avoid_allergens, diet, max_total)))
 
     @mcp.tool()
     def place_order(ctx: Context, confirmation_id: str) -> Placed:

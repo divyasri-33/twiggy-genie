@@ -1,10 +1,12 @@
 import hashlib, secrets
 from contextlib import asynccontextmanager
+from pathlib import Path
 from fastapi import Depends, FastAPI, Header, HTTPException
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
 from starlette.routing import Route
 from pydantic import BaseModel, Field
 from . import service as svc
+from .genie import router as genie_router
 from .db import Session, User, seed
 from .mcp_server import create_mcp, find_user
 
@@ -101,3 +103,8 @@ class MCPEndpoint:
         await target(scope, receive, send)
 
 app.router.routes.append(Route("/mcp", MCPEndpoint()))
+
+app.include_router(genie_router)
+
+@app.get("/", include_in_schema=False)
+def home(): return FileResponse(Path(__file__).parent / "static" / "index.html")

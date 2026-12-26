@@ -61,11 +61,12 @@ def search(s, u, cuisine=None, veg=None, max_price=None, min_rating=None, max_et
         if not is_open(r) or (cuisine and r.cuisine.lower() != cuisine.lower()): continue
         if min_rating and r.rating < min_rating: continue
         travel, dishes = travel_minutes(u, r), []
+        named = bool(query) and query.lower() in r.name.lower()
         for d in s.query(Dish).filter_by(restaurant_id=r.id):
             eta = d.prep_minutes + travel
             if (unsafe(u, d) or (veg and d.veg_type != "veg") or (max_price and d.price > max_price)
                     or (max_eta and eta > max_eta) or (min_spice and d.spice_level < min_spice)
-                    or (query and query.lower() not in d.name.lower())): continue
+                    or (query and not named and query.lower() not in d.name.lower())): continue
             dishes.append(dish_view(d) | {"eta_minutes": eta})
         if dishes:
             dishes.sort(key=lambda x: -x["rating"])
@@ -82,7 +83,16 @@ def menu(s, u, restaurant_id):
     return {"id": r.id, "name": r.name, "open": is_open(r),
             "dishes": [dish_view(d) for d in s.query(Dish).filter_by(restaurant_id=r.id) if not unsafe(u, d)]}
 
-def price_cart(s, u):
+def within(d, total, avoid, diet, max_total):
+    """Limits the user stated for this order. They can only tighten the profile, never loosen it."""
+    if hit := {allergen(a) for a in avoid or []} & set(d.allergens):
+        raise Rejected("allergen", f"{d.name} contains {', '.join(sorted(hit))}")
+    if diet in DIETS and (d.veg_type not in DIETS[diet] or (diet == "jain" and not d.jain_friendly)):
+        raise Rejected("diet", f"{d.name} does not fit a {diet} diet")
+    if max_total and total > max_total:
+        raise Rejected("over_limit", f"Total ₹{total} is above the ₹{max_total} you asked for")
+
+def price_cart(s, u, avoid=None, diet=None, max_total=None):
     """Re-validates everything; used by view, preview and place."""
     c = s.get(Cart, u.id)
     if not c or not c.items: raise Rejected("empty_cart", "Cart is empty")
@@ -95,10 +105,12 @@ def price_cart(s, u):
         lines.append({"dish_id": d.id, "name": d.name, "qty": qty, "price": d.price})
         prep = max(prep, d.prep_minutes)
     total = sum(x["qty"] * x["price"] for x in lines)
+    for line in lines:
+        within(s.get(Dish, line["dish_id"]), total, avoid, diet, max_total)
     return {"restaurant_id": r.id, "restaurant": r.name, "items": lines, "total": total,
             "address": u.address, "eta_minutes": prep + travel_minutes(u, r), "over_budget": total > u.budget}
 
-def set_item(s, u, dish_id, quantity=1):
+def set_item(s, u, dish_id, quantity=1, avoid=None, diet=None, max_total=None):
     """Sets the quantity; 0 removes."""
     d = s.get(Dish, dish_id)
     if not d or not 0 <= quantity <= 20: raise Rejected("bad_item", "Unknown dish or quantity")
@@ -110,6 +122,8 @@ def set_item(s, u, dish_id, quantity=1):
         if not is_open(r) or r.city != u.city: raise Rejected("closed", f"{r.name} can't take this order")
         if items and c.restaurant_id != d.restaurant_id:
             raise Rejected("other_restaurant", "Empty the cart before switching restaurants")
+        total = sum(s.get(Dish, i).price * q for i, q in (items | {dish_id: quantity}).items())
+        within(d, total, avoid, diet, max_total)
         items[dish_id] = quantity
     else: items.pop(dish_id, None)
     if c: c.restaurant_id, c.items = (d.restaurant_id if quantity else c.restaurant_id), items
@@ -125,8 +139,8 @@ def new_confirmation(s, u, p, ack=False):
     s.add(Confirmation(id=cid, user_id=u.id, cart_hash=fingerprint(p), expires=now() + TTL, high_value_ack=ack))
     return cid
 
-def preview(s, u):
-    p = price_cart(s, u)
+def preview(s, u, avoid=None, diet=None, max_total=None):
+    p = price_cart(s, u, avoid, diet, max_total)
     return p | {"confirmation_id": new_confirmation(s, u, p)}
 
 def place(s, u, confirmation_id):
