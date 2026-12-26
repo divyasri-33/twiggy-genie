@@ -29,13 +29,12 @@ The model has no `place_order` tool: code places the order only after the user t
 `EVAL_TIME=12:30`, then `python eval/run_evals.py`.
 
 Intents run: 40
-Task success: 38/40
+Task success: 40/40
 Intents with constraint violations: 0
-Average tool calls: 4.1
-Average latency: 16.3 s (rate-limit waits excluded)
-Average tokens: 12003 in, 182 out
+Average tool calls: 4.0
+Average latency: 22.8 s (rate-limit waits excluded)
+Average tokens: 11943 in, 161 out
 Cost: ₹0 (free tier)
 
 Failures:
-- #25 "make it two": no clarifying question
-- #34 "a dessert under 150": no preview
+- none

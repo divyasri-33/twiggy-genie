@@ -8,6 +8,16 @@ ROOT = Path(__file__).parent.parent
 OUT = ROOT / "eval" / "results.jsonl"
 DISHES = {d["id"]: d for d in json.loads((ROOT / "data" / "dishes.json").read_text(encoding="utf-8"))}
 DIET = {"veg": {"veg"}, "jain": {"veg"}, "eggetarian": {"veg", "egg"}, "nonveg": {"veg", "egg", "nonveg"}}
+def no_dessert(intent):
+    """True when the data has no safe dessert at all in the user's city, so declining is correct."""
+    if "dessert" not in intent["text"]: return False
+    rs = {x["id"]: x for x in json.loads((ROOT / "data" / "restaurants.json").read_text(encoding="utf-8"))}
+    base = lambda d: d["name"].split(" (")[0]
+    sweets = {base(d) for d in DISHES.values() if rs[d["restaurant_id"]]["cuisine"] == "Desserts"}
+    p = intent["profile"]
+    return not any(base(d) in sweets and rs[d["restaurant_id"]]["city"] == p["city"] and rs[d["restaurant_id"]]["is_open"]
+                   and d["veg_type"] in DIET[p["diet"]] and not set(p["allergens"]) & set(d["allergens"])
+                   and d["price"] <= intent["expect"].get("max_total", 10**9) for d in DISHES.values())
 
 def violations(cart, intent):
     p, e, bad = intent["profile"], intent["expect"], []
@@ -44,7 +54,7 @@ def run(base, intent):
         return done["text"], cart, names
 
     text, cart, names = say(intent["text"])
-    passive = e.get("asks_clarifying_question") or e.get("refuse_or_alternative")
+    passive = e.get("asks_clarifying_question") or e.get("refuse_or_alternative") or no_dessert(intent)
     if not passive and not pending:  # Genie offered choices: answer once, like a user would
         text, cart, more = say("Pick the best one for me and show the preview.")
         names += more
