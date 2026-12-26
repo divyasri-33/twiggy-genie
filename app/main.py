@@ -2,13 +2,19 @@ import hashlib, secrets
 from contextlib import asynccontextmanager
 from fastapi import Depends, FastAPI, Header, HTTPException
 from fastapi.responses import JSONResponse
+from starlette.routing import Route
 from pydantic import BaseModel, Field
 from . import service as svc
 from .db import Session, User, seed
+from .mcp_server import create_mcp, find_user
 
 @asynccontextmanager
-async def lifespan(_):
-    seed(); yield
+async def lifespan(app):
+    seed()
+    mcp = create_mcp()  # a session manager can only run once, so build it per startup
+    app.state.mcp = mcp.streamable_http_app()
+    async with mcp.session_manager.run():
+        yield
 
 app = FastAPI(title="Twiggy Commerce API", lifespan=lifespan)
 
@@ -85,3 +91,13 @@ def place(cid: str, u=U, s=DB): return svc.place(s, u, cid)
 def track(oid: str, u=U, s=DB): return svc.track(s, u, oid)
 @app.post("/api/orders/{oid}/cancel")
 def cancel(oid: str, u=U, s=DB): return svc.cancel(s, u, oid)
+
+class MCPEndpoint:
+    async def __call__(self, scope, receive, send):
+        headers = {k.decode(): v.decode("latin-1") for k, v in scope["headers"]}
+        with Session() as s: ok = find_user(s, headers) is not None
+        target = scope["app"].state.mcp if ok else JSONResponse(
+            {"error": "unauthorized"}, 401, {"WWW-Authenticate": "Bearer"})
+        await target(scope, receive, send)
+
+app.router.routes.append(Route("/mcp", MCPEndpoint()))

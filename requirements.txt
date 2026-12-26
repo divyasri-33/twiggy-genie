@@ -4,3 +4,4 @@ sqlalchemy
 httpx
 pytest
 tzdata
+mcp>=1.25,<2
