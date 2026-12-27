@@ -68,7 +68,7 @@ async def llm(messages, tools, usage):
 async def agent(body, token):
     history = [m for m in body.history if m.get("role") != "system"]
     history.append({"role": "user", "content": body.message})
-    pending = order_id = None
+    pending = None
     usage = {"prompt_tokens": 0, "completion_tokens": 0, "waited": 0}
     url = os.getenv("GENIE_MCP_URL", f"http://127.0.0.1:{os.getenv('PORT', '8000')}/mcp")
     async with streamablehttp_client(url, headers={"Authorization": f"Bearer {token}"}) as (read, write, _):
@@ -96,7 +96,6 @@ async def agent(body, token):
                         pending = out["confirmation_id"]
                         text = f"This order is ₹{out['total']}, above ₹2,000. Reply yes again to confirm."
                     else:
-                        order_id = out["order_id"]
                         text = f"Order {out['order_id']} placed: ₹{out['total']}, about {out['eta_minutes']} minutes."
                     history.append({"role": "assistant", "content": text})
                 else:
@@ -119,13 +118,11 @@ async def agent(body, token):
                                 pending = out["confirmation_id"]
                             elif name == "add_to_cart":
                                 pending = None
-                            if name == "add_to_cart":
-                                yield {"type": "cart", "cart": await call("view_cart", {})}
                             history.append({"role": "tool", "tool_call_id": tc["id"], "content": json.dumps(out)})
             except Exception as e:
                 text = str(e)
             yield {"type": "cart", "cart": await call("view_cart", {})}
-            yield {"type": "done", "text": text, "history": history, "pending": pending, "usage": usage, "order_id": order_id}
+            yield {"type": "done", "text": text, "history": history, "pending": pending, "usage": usage}
 
 @router.post("/api/chat")
 async def chat(body: Chat, authorization: str = Header("")):
