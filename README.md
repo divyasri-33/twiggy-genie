@@ -1,28 +1,46 @@
-# Twiggy Commerce API
+# Twiggy Genie
+
+Food ordering through any MCP client, or Twiggy's own chat agent.
+
+- Live app: https://twiggy-genie-nhwo.onrender.com
+- MCP endpoint (Streamable HTTP): https://twiggy-genie-nhwo.onrender.com/mcp
+- API docs: https://twiggy-genie-nhwo.onrender.com/docs
+
+The free host sleeps when idle, so the first request can take about a minute.
+
+## Get a test token
+
+    curl -X POST https://twiggy-genie-nhwo.onrender.com/api/eval/token \
+      -H "Content-Type: application/json" \
+      -d '{"diet":"veg","allergens":["peanut"],"city":"Pune","budget":500}'
+
+Send it as `Authorization: Bearer <token>`. In MCP Inspector choose Streamable HTTP,
+enter the MCP endpoint and add that header.
+
+## Run locally
 
     pip install -r requirements.txt
-    uvicorn app.main:app
-    pytest
+    set LLM_API_KEY=your-gemini-key    (macOS/Linux: export LLM_API_KEY=...)
+    python -m uvicorn app.main:app
+    python -m pytest
 
-Test token: `POST /api/eval/token` with `{"diet":"veg","allergens":["peanut"],"city":"Pune","budget":500}`.
+Optional settings: `DATABASE_URL` (Postgres; default SQLite), `LLM_URL`, `LLM_MODEL`, `EVAL_TIME`.
 
-Assumptions: travel at 20 km/h; address defaults to the city's restaurant centroid; hours are IST;
-no delivery fee; budget is a warning (`over_budget`), not a hard limit.
+## MCP tools
 
-Not built yet: Evals, deployment, ARCHITECTURE.md.
+`search_restaurants`, `get_menu`, `add_to_cart`, `view_cart`, `preview_order`, `place_order`,
+`track_order`, `cancel_order`
 
-## MCP server
+## Assumptions and limits
 
-Streamable HTTP at `/mcp`. Send `Authorization: Bearer <token>`; get a token from `POST /api/eval/token`.
+- Travel is straight-line at 20 km/h; hours are IST; no delivery fee.
+- Eval users are placed at the average location of their city's restaurants.
+- The profile budget is a warning; a budget stated for an order is enforced.
+- Genie reads stated limits from common phrases; unusual wording can be missed.
+- An outside MCP client can call `place_order` twice for an order above ₹2,000 without asking its user.
+- Not built: profile editing, order-history memory, live tracking in chat, word-by-word streaming.
 
-Try it with MCP Inspector (needs Node.js): `npx @modelcontextprotocol/inspector`, choose
-Streamable HTTP, URL `http://127.0.0.1:8000/mcp`, and add the token as a bearer token.
-
-## Genie chat
-
-Set `LLM_API_KEY` (Google AI Studio), start the server and open `http://127.0.0.1:8000`.
-Optional: `LLM_URL`, `LLM_MODEL` (any OpenAI-compatible API), `GENIE_MCP_URL` if not on port 8000.
-The model has no `place_order` tool: code places the order only after the user types yes.
+See [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ## Eval results
 
