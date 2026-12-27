@@ -10,7 +10,7 @@
 <select id="diet"><option>veg<option>jain<option>eggetarian<option>nonveg</select>
 <input id="allergens" placeholder="Allergens, comma separated"><input id="budget" type="number" value="500">
 <button onclick="go('signup')">Sign up</button></p><p id="err"></p></div>
-<div id="app"><main style="flex:2;min-width:300px"><div id="log"></div><input id="msg" style="width:75%" placeholder="Something spicy under 300"><button id="send" onclick="send()">Send</button></main>
+<div id="app"><main style="flex:2;min-width:300px"><div id="log"></div><input id="msg" style="width:75%" placeholder="Something spicy under 300"><button id="send" onclick="send()">Send</button><button id="mic" onclick="talk()" title="Speak">🎤</button></main>
 <aside><h3>Cart</h3><div id="cart">Empty</div></aside></div>
 <script>
 const $=id=>document.getElementById(id);let token,history_=[],pending=null;
@@ -24,7 +24,16 @@ async function send(){const message=$('msg').value.trim();if(!message)return;$('
 try{const r=await fetch('/api/chat',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify({message,history:history_,pending})});
 const rd=r.body.getReader(),dec=new TextDecoder();let buf='';
 for(;;){const{value,done}=await rd.read();if(done)break;buf+=dec.decode(value,{stream:true});const parts=buf.split('\n');buf=parts.pop();
-for(const p of parts){const e=JSON.parse(p);if(e.type==='tool')line(`→ ${e.name} ${JSON.stringify(e.args)}`,'t');else if(e.type==='cart')cart(e.cart);else{line(e.text);history_=e.history;pending=e.pending}}}}
+for(const p of parts){const e=JSON.parse(p);if(e.type==='tool')line(`→ ${e.name} ${JSON.stringify(e.args)}`,'t');else if(e.type==='cart')cart(e.cart);else{line(e.text);say(e.text);history_=e.history;pending=e.pending;if(e.order_id)track(e.order_id)}}}}
 catch(x){line('Something went wrong. Check the server terminal.')}$('send').disabled=false}
+let spoken=false;
+function talk(){const R=window.SpeechRecognition||window.webkitSpeechRecognition;if(!R){line('Voice input needs Chrome or Edge.','t');return}
+speechSynthesis.cancel();const r=new R();r.lang='en-IN';$('mic').textContent='🔴';r.onend=()=>$('mic').textContent='🎤';
+r.onresult=e=>{if($('send').disabled)return;$('msg').value=e.results[0][0].transcript;spoken=true;send()};r.onerror=e=>line('Mic error: '+e.error,'t');r.start()}
+function say(text){if(!spoken)return;spoken=false;const u=new SpeechSynthesisUtterance(text);u.lang='en-IN';speechSynthesis.speak(u)}
+async function track(id){const r=await fetch(`/api/orders/${id}/stream`,{headers:{Authorization:'Bearer '+token}});if(!r.ok)return;
+const rd=r.body.getReader(),dec=new TextDecoder();let buf='';
+for(;;){const{value,done}=await rd.read();if(done)break;buf+=dec.decode(value,{stream:true});const parts=buf.split('\n\n');buf=parts.pop();
+for(const p of parts)line(`🛵 Order ${id}: ${JSON.parse(p.slice(6)).status.replaceAll('_',' ')}`,'t')}}
 $('msg').onkeydown=e=>{if(e.key==='Enter'&&!$('send').disabled)send()}
 </script>

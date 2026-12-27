@@ -1,8 +1,8 @@
-import hashlib, secrets
+import asyncio, hashlib, json, secrets
 from contextlib import asynccontextmanager
 from pathlib import Path
 from fastapi import Depends, FastAPI, Header, HTTPException
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from starlette.routing import Route
 from pydantic import BaseModel, Field
 from . import service as svc
@@ -91,6 +91,19 @@ def preview(u=U, s=DB): return svc.preview(s, u)
 def place(cid: str, u=U, s=DB): return svc.place(s, u, cid)
 @app.get("/api/orders/{oid}")
 def track(oid: str, u=U, s=DB): return svc.track(s, u, oid)
+@app.get("/api/orders/{oid}/stream")
+def stream_order(oid: str, u=U, s=DB):
+    svc.own_order(s, u, oid)  # refuse other users before streaming starts
+    async def events():
+        last = None
+        while last not in ("DELIVERED", "CANCELLED"):
+            with Session() as session: status = svc.track(session, u, oid)["status"]
+            if status != last:
+                last = status
+                yield f"data: {json.dumps({'status': status})}\n\n"
+            else:
+                await asyncio.sleep(3)
+    return StreamingResponse(events(), media_type="text/event-stream")
 @app.post("/api/orders/{oid}/cancel")
 def cancel(oid: str, u=U, s=DB): return svc.cancel(s, u, oid)
 
